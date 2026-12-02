@@ -311,6 +311,17 @@ export const searchAroundPoint = async (caseId, x, y, z, _searchRadius = null, v
         x, y, z, vendor_id: vendorId || null,
     }));
 
+// Last resort when search can't find a scan body: two clicks on the scan
+// (`top` on its flat top face, `side` on its side wall), each {x, y, z} in
+// the scene frame. The engine fits the scan body and flags it as manually
+// placed. Fails with a 422 `placement_failed` if nothing fits at the clicks.
+export const placeInstanceManually = async (caseId, top, side, vendorId = null) =>
+    unwrap(await employeeService.post(`${alignmentBase(caseId)}/instances/manual`, {
+        top: [top.x, top.y, top.z],
+        side: [side.x, side.y, side.z],
+        vendor_id: vendorId || null,
+    }));
+
 export const calculateAngles = async (caseId, instanceIndexes = null) =>
     unwrap(await employeeService.post(
         `${alignmentBase(caseId)}/angles`,

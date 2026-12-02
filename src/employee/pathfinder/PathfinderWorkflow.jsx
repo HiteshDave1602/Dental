@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import {
   default as api,
-  getAlignmentState, searchAroundPoint,
+  getAlignmentState, searchAroundPoint, placeInstanceManually,
   extractErrorMessage,
 } from '../../Script/api';
 import {
@@ -120,10 +120,35 @@ function PathfinderApp({ caseId, scanFile, onComplete, requestGo = 0 }) {
     setVisibleInstances(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
+  // Manual placement (last resort): while active, viewer clicks go here instead
+  // of to the seed search — first the scan body's flat top, then its side wall.
+  const [manualMode, setManualMode] = useState(false);
+  const [manualTop, setManualTop] = useState(null);
+  const [manualSide, setManualSide] = useState(null);
+  const [isPlacing, setIsPlacing] = useState(false);
+  const [manualError, setManualError] = useState(null);
+
+  const resetManual = useCallback(() => {
+    setManualMode(false);
+    setManualTop(null);
+    setManualSide(null);
+    setManualError(null);
+  }, []);
+
   const handleSeedSelected = useCallback((point) => {
+    if (manualMode) {
+      setManualError(null);
+      if (!manualTop || manualSide) {
+        setManualTop(point);
+        setManualSide(null);
+      } else {
+        setManualSide(point);
+      }
+      return;
+    }
     setSeedPoint(point);
     setSearchFailureReason(null);
-  }, []);
+  }, [manualMode, manualTop, manualSide]);
 
   const handleClearSeed = useCallback(() => {
     setSeedPoint(null);
@@ -162,6 +187,24 @@ function PathfinderApp({ caseId, scanFile, onComplete, requestGo = 0 }) {
       setIsSearching(false);
     }
   }, [seedPoint, caseId, isSearching, job]);
+
+  const handlePlaceManually = useCallback(async (vendorId = null) => {
+    if (!manualTop || !manualSide || !caseId || isPlacing) return;
+    setManualError(null);
+    setIsPlacing(true);
+    try {
+      await placeInstanceManually(caseId, manualTop, manualSide, vendorId);
+      const state = await getAlignmentState(caseId);
+      setJob({ ...state, calculateAngles: null, placeCorrectors: null });
+      const added = state?.summary?.instances?.[state.summary.instances.length - 1];
+      if (added?.index) setVisibleInstances((prev) => ({ ...prev, [added.index]: true }));
+      resetManual();
+    } catch (e) {
+      setManualError(extractErrorMessage(e, 'Manual placement failed'));
+    } finally {
+      setIsPlacing(false);
+    }
+  }, [manualTop, manualSide, caseId, isPlacing, resetManual]);
 
   const [searchVendorId, setSearchVendorId] = useState('');
 
@@ -242,9 +285,13 @@ function PathfinderApp({ caseId, scanFile, onComplete, requestGo = 0 }) {
                       job={job}
                       visibleInstances={visibleInstances}
                       hoveredInstance={hoveredInstance}
-                      seedPoint={seedPoint}
+                      seedPoint={manualMode ? null : seedPoint}
                       onSeedSelected={handleSeedSelected}
                       analogRotationDrafts={{}}
+                      markers={manualMode ? [
+                        { point: manualTop, color: '#00e676' },
+                        { point: manualSide, color: '#ffd600' },
+                      ] : []}
                     />
                   </Box>
 
@@ -329,6 +376,78 @@ function PathfinderApp({ caseId, scanFile, onComplete, requestGo = 0 }) {
 
                           {searchFailureReason && (
                             <Alert severity="warning" sx={{ fontSize: '0.85rem' }}>{searchFailureReason}</Alert>
+                          )}
+                        </Stack>
+                      </CardContent>
+                    </Card>
+
+                    {/* Last resort: place a scan body by hand from two clicks */}
+                    <Card elevation={0} sx={{ border: '1px solid', borderColor: manualMode ? 'warning.main' : 'divider', borderRadius: 3 }}>
+                      <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+                        <Stack spacing={1.5}>
+                          <Box>
+                            <Typography variant="h6" sx={{ fontWeight: 700 }}>Place Manually</Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              Last resort, if the search above can&apos;t find a scan body. It is placed without the
+                              automatic quality checks and marked for checking.
+                            </Typography>
+                          </Box>
+
+                          {!manualMode ? (
+                            <Button
+                              onClick={() => { setManualMode(true); setManualError(null); }}
+                              variant="outlined"
+                              color="warning"
+                              fullWidth
+                              sx={{ py: { xs: 1, sm: 1.2 }, borderRadius: 2, fontWeight: 700 }}
+                            >
+                              Start Manual Placement
+                            </Button>
+                          ) : (
+                            <>
+                              <Stack spacing={0.5}>
+                                <Typography variant="body2" sx={{ fontWeight: manualTop ? 400 : 700 }}>
+                                  <Box component="span" sx={{ color: '#00e676' }}>●</Box>{' '}
+                                  1. Click the flat <strong>top</strong> of the scan body {manualTop ? '✓' : ''}
+                                </Typography>
+                                <Typography variant="body2" sx={{ fontWeight: manualTop && !manualSide ? 700 : 400 }}>
+                                  <Box component="span" sx={{ color: '#ffd600' }}>●</Box>{' '}
+                                  2. Click its <strong>side</strong> wall {manualSide ? '✓' : ''}
+                                </Typography>
+                                {manualTop && manualSide && (
+                                  <Typography variant="caption" color="text.secondary">
+                                    Click again to start over with a new top point.
+                                  </Typography>
+                                )}
+                              </Stack>
+                              <Button
+                                onClick={() => handlePlaceManually(searchVendorId || null)}
+                                variant="contained"
+                                color="warning"
+                                fullWidth
+                                disabled={!manualTop || !manualSide || !!isPlacing}
+                                sx={{ py: { xs: 1, sm: 1.2 }, borderRadius: 2, fontWeight: 700 }}
+                              >
+                                {isPlacing ? (
+                                  <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                                    <CircularProgress size={18} color="inherit" /> Placing…
+                                  </Box>
+                                ) : ('Place Scan Body')}
+                              </Button>
+                              <Button
+                                onClick={resetManual}
+                                variant="outlined"
+                                fullWidth
+                                disabled={!!isPlacing}
+                                sx={{ py: { xs: 1, sm: 1.2 }, borderRadius: 2 }}
+                              >
+                                Cancel
+                              </Button>
+                            </>
+                          )}
+
+                          {manualError && (
+                            <Alert severity="warning" sx={{ fontSize: '0.85rem' }}>{manualError}</Alert>
                           )}
                         </Stack>
                       </CardContent>

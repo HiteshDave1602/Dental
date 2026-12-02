@@ -88,6 +88,18 @@ function SeedPointMarker({ point }) {
   );
 }
 
+// Small labelled-by-colour click markers (manual placement's two clicks).
+// Smaller than the seed marker: they must not hide the scan body being clicked.
+function ClickMarker({ point, color }) {
+  if (!point) return null;
+  return (
+    <mesh position={[point.x, point.y, point.z]}>
+      <sphereGeometry args={[0.6, 20, 20]} />
+      <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.8} />
+    </mesh>
+  );
+}
+
 function Loader() {
   return (
     <mesh>
@@ -97,7 +109,7 @@ function Loader() {
   );
 }
 
-export default function Viewer3D({ job, visibleInstances, hoveredInstance, seedPoint, onSeedSelected, analogRotationDrafts = {} }) {
+export default function Viewer3D({ job, visibleInstances, hoveredInstance, seedPoint, onSeedSelected, analogRotationDrafts = {}, markers = [] }) {
   // Artifact URLs arrive in two forms and must go through `assetUrl`, never
   // string concatenation: the composite and per-instance meshes are relative
   // proxy paths, but `scene` is an absolute signed URL because the compute
@@ -329,6 +341,7 @@ export default function Viewer3D({ job, visibleInstances, hoveredInstance, seedP
 
                 {/* Seed-point marker for user-guided "search around point" */}
                 <SeedPointMarker point={seedPoint} />
+                {markers.map((m, i) => <ClickMarker key={i} point={m.point} color={m.color} />)}
 
                 {/* Priority cascade: final-with-correctors > cube+analogs > individual analogs */}
                 {job?.placeCorrectors?.final_with_correctors_path && visibleInstances['final_with_correctors'] ? (
