@@ -3,13 +3,9 @@ import { toast } from 'react-toastify';
 import { DEMO_MODE } from '../config/demoMode';
 import { useAuthStore } from '../store/authStore';
 
-const API_BASE_URL =
-    import.meta.env.VITE_ENV === 'PROD'
-        ? import.meta.env.VITE_BASE_URL_PRODUCTION
-        : import.meta.env.VITE_BASE_URL_DEVELOPMENT;
-
-const FALLBACK_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
-export const RESOLVED_BASE_URL = API_BASE_URL || FALLBACK_BASE_URL;
+// Single source for the backend URL. Dev (.env) uses `/api` via the Vite proxy;
+// a production build (.env.production) sets the backend's public URL.
+export const RESOLVED_BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
 /**
  * Resolve a backend-supplied URL against the API origin.
@@ -489,6 +485,10 @@ const api = {
                 employeeService.patch(`/user/cases/${caseId}/step`, { current_step: step }),
             setVendors: async (caseId, vendorIds) =>
                 employeeService.put(`/user/cases/${caseId}/vendors`, { vendor_ids: vendorIds }),
+            // Record that `resultsVersion` was downloaded. 409 detail.code:
+            // stale | already_downloaded | not_ready.
+            recordDownload: async (caseId, resultsVersion) =>
+                unwrap(await employeeService.post(`/user/cases/${caseId}/downloads`, { results_version: resultsVersion })),
         },
         analysis: {
             calculate: async (caseId) => employeeService.post(`/user/analysis/calculate/${caseId}`),

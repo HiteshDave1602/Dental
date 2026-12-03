@@ -39,8 +39,10 @@ npm run dev
 - Employee panel: <http://localhost:5174/>
 - Admin panel: <http://admin.localhost:5174/login>
 
-Point the SPA at the middleware with `VITE_API_URL` in `.env` (defaults to
-`http://127.0.0.1:8000`).
+Copy `.env.example` to `.env`. In dev, `VITE_API_URL=/api` and the Vite proxy
+forwards `/api` to `API_PROXY_TARGET` (the middleware). For a production build,
+set `VITE_API_URL` to the middleware's public URL in `.env.production`, and add
+this SPA's origins to the middleware's `CORS_ORIGINS`.
 
 ## The two panels
 

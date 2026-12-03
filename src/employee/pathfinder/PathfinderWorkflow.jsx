@@ -116,9 +116,10 @@ function PathfinderApp({ caseId, scanFile, onComplete, requestGo = 0 }) {
     });
   }, [job?.summary?.instances]);
 
-  const handleVisibilityChange = (key) => {
-    setVisibleInstances(prev => ({ ...prev, [key]: !prev[key] }));
-  };
+  // Unused while the Denture Scan toggle below is commented out — restore with it.
+  // const handleVisibilityChange = (key) => {
+  //   setVisibleInstances(prev => ({ ...prev, [key]: !prev[key] }));
+  // };
 
   const handleSeedSelected = useCallback((point) => {
     setSeedPoint(point);
@@ -348,6 +349,7 @@ function PathfinderApp({ caseId, scanFile, onComplete, requestGo = 0 }) {
                         Visibility Controls
                       </Typography>
                       <FormGroup>
+                        {/* Denture Scan toggle — hidden; the scan stays visible (scene: true by default).
                         <FormControlLabel
                           control={
                             <Checkbox
@@ -362,7 +364,7 @@ function PathfinderApp({ caseId, scanFile, onComplete, requestGo = 0 }) {
                               <Typography variant="caption" color="text.secondary">Primary dental mesh</Typography>
                             </Box>
                           }
-                        />
+                        /> */}
                         {/* {job.summary.instances.map(inst => (
                           <Box
                             key={inst.index}
