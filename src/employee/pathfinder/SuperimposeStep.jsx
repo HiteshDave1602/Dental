@@ -32,6 +32,7 @@ import InstanceWarnings from './InstanceWarnings';
 import TeethLibraryPanel from './TeethLibraryPanel';
 import Viewer3D from './Viewer3D';
 import theme from './theme';
+import { buildExportFiles } from './exportFiles';
 
 const READY_STATUSES = new Set(['completed', 'awaiting_review']);
 const FAILED_STATUSES = new Set(['failed', 'error']);
@@ -145,12 +146,23 @@ function AnalogRotationControl({ instanceIndex, savedDeg, onSave, onDraftChange 
 //   7. Download results + finish
 
 // The instance → tooth mapping in the shape POST /user/cases/{id}/teeth takes.
-// That endpoint REPLACES the case's teeth, so this is always the full set.
-const teethPayload = (toothInstanceMap) =>
+// That endpoint REPLACES the case's teeth, so this is always the full set —
+// including each tooth's library, or a save without it would wipe the library.
+const teethPayload = (toothInstanceMap, toothAssignments) =>
   Object.entries(toothInstanceMap).map(([instanceIndex, toothNumber]) => ({
     tooth_number: Number(toothNumber),
     instance_index: Number(instanceIndex),
+    library_id: toothAssignments?.[toothNumber]?.library_id ?? null,
   }));
+
+// The server-owned download gate, as returned by GET /user/cases/{id} and
+// POST /user/cases/{id}/downloads. `can_download` is used as-is.
+const pickDownloadInfo = (data) => (data ? {
+  results_version: data.results_version,
+  downloaded_version: data.downloaded_version,
+  downloaded_at: data.downloaded_at,
+  can_download: !!data.can_download,
+} : null);
 
 function SuperimposeStep({ caseId, scanFile, onComplete }) {
   const [job, setJob] = useState(null);
@@ -316,7 +328,7 @@ function SuperimposeStep({ caseId, scanFile, onComplete }) {
       // against the case's teeth; if the mapping only exists in this browser
       // (it used to be saved on Finish), the backend sees a case with no teeth
       // and has nothing to record the results against.
-      await api.employee.cases.addTeeth(caseId, teethPayload(toothInstanceMap));
+      await api.employee.cases.addTeeth(caseId, teethPayload(toothInstanceMap, toothAssignments));
       const result = await placeAngleCorrectors(caseId, scope);
       setJob((prev) => (prev ? { ...prev, placeCorrectors: result } : prev));
     } catch (e) {
@@ -324,7 +336,7 @@ function SuperimposeStep({ caseId, scanFile, onComplete }) {
     } finally {
       setIsPlacingCorrectors(false);
     }
-  }, [caseId, job, visibleResults, isPlacingCorrectors, toothInstanceMap]);
+  }, [caseId, job, visibleResults, isPlacingCorrectors, toothInstanceMap, toothAssignments]);
 
   // ── Targeted search / delete (false-positive review) ─────────────────────
   const handleSeedSelected = useCallback((point) => {
@@ -426,86 +438,75 @@ function SuperimposeStep({ caseId, scanFile, onComplete }) {
     });
   }, []);
 
-  // ── Download all results (same ZIP + PDF logic as Step 4) ────────────────
+  // ── Download all results ─────────────────────────────────────────────────
+  // One download per data version. The server owns the gate: it bumps
+  // results_version on any change to the exported data and reports
+  // can_download; this step only shows it and records each download.
   const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadInfo, setDownloadInfo] = useState(null);
+  const [downloadError, setDownloadError] = useState(null);
+  const correctorsPlaced = !!job?.placeCorrectors?.instance_correctors;
 
-  // Persist the instance → tooth mapping against the case, so the assignments
-  // made in the Teeth & Library panel show up in My Cases. Best-effort: the
-  // results are already downloaded/computed by the time this runs, so a failure
-  // here must not block finishing.
-  const saveTeeth = useCallback(() => {
-    if (!caseId) return;
-    const teeth = teethPayload(toothInstanceMap);
-    if (teeth.length === 0) return;
-    api.employee.cases.addTeeth(caseId, teeth).catch(() => {});
-  }, [caseId, toothInstanceMap]);
+  const fetchDownloadInfo = useCallback(async () => {
+    const res = await api.employee.cases.get(caseId);
+    const info = pickDownloadInfo(res.data?.data ?? res.data);
+    setDownloadInfo(info);
+    return info;
+  }, [caseId]);
+
+  // Every action on this step updates `job`, and the server may have bumped
+  // the version for it, so re-read the gate after each change.
+  useEffect(() => {
+    if (!caseId || !job) return;
+    fetchDownloadInfo().catch(() => setDownloadInfo(null));
+  }, [caseId, job, fetchDownloadInfo]);
+
+  // Persist the instance → tooth (+ library) mapping. The server bumps the
+  // version only on a real change, so re-saving the same set is harmless.
+  const teethKey = JSON.stringify(teethPayload(toothInstanceMap, toothAssignments));
+  const persistTeeth = useCallback(async () => {
+    const teeth = JSON.parse(teethKey);
+    if (!caseId || teeth.length === 0) return;
+    await api.employee.cases.addTeeth(caseId, teeth);
+  }, [caseId, teethKey]);
+
+  // After correctors are placed, tooth/library edits are new export data: save
+  // them as they happen so the server can re-enable the download. (Before
+  // that, placing correctors saves them.)
+  useEffect(() => {
+    if (!correctorsPlaced) return undefined;
+    const timer = setTimeout(() => {
+      persistTeeth()
+        .then(fetchDownloadInfo)
+        .catch((e) => setDownloadError(extractErrorMessage(e, 'Could not save the tooth assignments')));
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [correctorsPlaced, persistTeeth, fetchDownloadInfo]);
 
   const handleDownloadAll = async () => {
-    if (isDownloading) return;
+    if (isDownloading || !downloadInfo?.can_download) return;
     const job = scopedJob;
     setIsDownloading(true);
+    setDownloadError(null);
     try {
+      // Save pending tooth/library edits first, then zip the version the
+      // server reports after that save.
+      await persistTeeth();
+      const info = await fetchDownloadInfo();
+      if (!info?.can_download) return;
+
       const zip = new JSZip();
       const token = sessionStorage.getItem('employee_token');
+      // no-store: scan-body files are rewritten under the same URL on a swap,
+      // so a cached copy could be stale.
       const fetchFile = async (url) => {
-        const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+        const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
         if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
         return res.arrayBuffer();
       };
-
-      if (job.artifacts?.scene) {
-        try {
-          const data = await fetchFile(fileUrl(job.artifacts.scene));
-          const ext = job.artifacts.scene_format === 'stl' ? 'stl' : 'ply';
-          zip.file(`denture_scan/scan.${ext}`, data);
-        } catch { /* skip missing */ }
-      }
-      if (job.artifacts?.composite) {
-        try { zip.file('global/composite_mesh.ply', await fetchFile(fileUrl(job.artifacts.composite))); } catch { /* skip */ }
-      }
-      if (job.calculateAngles?.reference_plane_path) {
-        try { zip.file('global/reference_plane.stl', await fetchFile(fileUrl(job.calculateAngles.reference_plane_path))); } catch { /* skip */ }
-      }
-      if (job.calculateAngles?.reference_plane_cube_path) {
-        try { zip.file('global/reference_plane_cube.stl', await fetchFile(fileUrl(job.calculateAngles.reference_plane_cube_path))); } catch { /* skip */ }
-      }
-      if (job.calculateAngles?.insertion_axis_cube_and_analogs_path) {
-        try { zip.file('global/insertion_axis_cube_and_analogs.stl', await fetchFile(fileUrl(job.calculateAngles.insertion_axis_cube_and_analogs_path))); } catch { /* skip */ }
-      }
-      if (job.placeCorrectors?.final_with_correctors_path) {
-        try { zip.file('global/final_with_angle_correctors.ply', await fetchFile(fileUrl(job.placeCorrectors.final_with_correctors_path))); } catch { /* skip */ }
-      }
-      if (job.calculateAngles?.instance_results) {
-        for (const r of job.calculateAngles.instance_results) {
-          const idx = r.instance_index;
-          const tooth = toothInstanceMap[idx];
-          const folder = tooth ? `instances/tooth_${tooth}` : `instances/instance_${String(idx).padStart(2, '0')}`;
-          const prefix = tooth ? `tooth_${tooth}` : `instance_${String(idx).padStart(2, '0')}`;
-          if (r.mesh_path) { try { zip.file(`${folder}/${prefix}_analog.ply`, await fetchFile(fileUrl(r.mesh_path))); } catch { /* skip */ } }
-          if (r.mesh_with_scan_body_path) { try { zip.file(`${folder}/${prefix}_analog_with_scan_body.ply`, await fetchFile(fileUrl(r.mesh_with_scan_body_path))); } catch { /* skip */ } }
-          if (r.mesh_rotation_vis_path) { try { zip.file(`${folder}/${prefix}_rotation_vis.ply`, await fetchFile(fileUrl(r.mesh_rotation_vis_path))); } catch { /* skip */ } }
-        }
-      }
-      if (job.artifacts?.instances?.length) {
-        for (let i = 0; i < job.artifacts.instances.length; i++) {
-          const instPath = job.artifacts.instances[i];
-          const inst = job.summary?.instances?.[i];
-          const idx = inst?.index ?? i;
-          const tooth = toothInstanceMap[idx];
-          const folder = tooth ? `instances/tooth_${tooth}` : `instances/instance_${String(idx).padStart(2, '0')}`;
-          const prefix = tooth ? `tooth_${tooth}` : `instance_${String(idx).padStart(2, '0')}`;
-          try { zip.file(`${folder}/${prefix}_aligned.stl`, await fetchFile(fileUrl(instPath))); } catch { /* skip */ }
-        }
-      }
-      if (job.placeCorrectors?.instance_correctors) {
-        for (const c of job.placeCorrectors.instance_correctors) {
-          const idx = c.instance_index;
-          const tooth = toothInstanceMap[idx];
-          const folder = tooth ? `instances/tooth_${tooth}` : `instances/instance_${String(idx).padStart(2, '0')}`;
-          const prefix = tooth ? `tooth_${tooth}` : `instance_${String(idx).padStart(2, '0')}`;
-          if (c.mesh_path) { try { zip.file(`${folder}/${prefix}_angle_corrector.stl`, await fetchFile(fileUrl(c.mesh_path))); } catch { /* skip */ } }
-          if (c.head_mesh_path) { try { zip.file(`${folder}/${prefix}_corrector_head.stl`, await fetchFile(fileUrl(c.head_mesh_path))); } catch { /* skip */ } }
-        }
+      // Every file must arrive: a partial ZIP would still use up the download.
+      for (const { zipPath, path } of buildExportFiles(job, toothInstanceMap)) {
+        zip.file(zipPath, await fetchFile(fileUrl(path)));
       }
 
       const doc = new jsPDF();
@@ -622,19 +623,46 @@ function SuperimposeStep({ caseId, scanFile, onComplete }) {
       zip.file('report/angles_labels_report.pdf', pdfBlob);
 
       const zipBlob = await zip.generateAsync({ type: 'blob' });
+
+      // Record BEFORE handing the file over, so a recorded download always
+      // matches a file the user got. 409 = the data changed meanwhile, or
+      // another tab already downloaded this version.
+      try {
+        setDownloadInfo(pickDownloadInfo(await api.employee.cases.recordDownload(caseId, info.results_version)));
+      } catch (e) {
+        if (e?.response?.status !== 409) throw e;
+        const code = e.response.data?.detail?.code;
+        setDownloadError(code === 'stale'
+          ? 'The data changed while the download was being prepared. Please try again.'
+          : extractErrorMessage(e, 'This version can no longer be downloaded.'));
+        await fetchDownloadInfo().catch(() => {});
+        return;
+      }
+
       const { saveAs } = await import('file-saver');
       saveAs(zipBlob, `alignment_results_${caseId || 'case'}.zip`);
-      if (caseId) {
-        saveTeeth();
-        api.employee.cases.update(caseId, { status: 'completed' }).catch(() => {});
-      }
+      api.employee.cases.update(caseId, { status: 'completed' }).catch(() => {});
       onComplete?.();
     } catch (err) {
-      console.error('Download failed:', err);
+      setDownloadError(extractErrorMessage(err, err?.message || 'Download failed. Please try again.'));
     } finally {
       setIsDownloading(false);
     }
   };
+
+  const handleFinish = async () => {
+    setDownloadError(null);
+    try {
+      await persistTeeth();
+      onComplete?.();
+    } catch (e) {
+      setDownloadError(extractErrorMessage(e, 'Could not save the tooth assignments'));
+    }
+  };
+
+  const alreadyDownloaded = correctorsPlaced && downloadInfo && !downloadInfo.can_download
+    && downloadInfo.downloaded_version != null
+    && downloadInfo.downloaded_version >= downloadInfo.results_version;
 
   // ── Render ───────────────────────────────────────────────────────────────
   return (
@@ -709,10 +737,10 @@ function SuperimposeStep({ caseId, scanFile, onComplete }) {
                           Visibility Controls
                         </Typography>
                         <FormGroup>
-                          <FormControlLabel
+                          {/* <FormControlLabel
                             control={<Checkbox checked={visibleInstances['scene']} onChange={() => handleVisibilityChange('scene')} color="primary" />}
                             label={<Box><Typography variant="body2" sx={{ fontWeight: 600 }}>Denture Scan</Typography><Typography variant="caption" color="text.secondary">Primary dental mesh</Typography></Box>}
-                          />
+                          /> */}
                           {job.calculateAngles?.insertion_axis_cube_and_analogs_path && (
                             <FormControlLabel
                               control={<Checkbox checked={!!visibleInstances['cube_analogs']} onChange={() => handleVisibilityChange('cube_analogs')} />}
@@ -984,13 +1012,23 @@ function SuperimposeStep({ caseId, scanFile, onComplete }) {
                                 variant="contained"
                                 startIcon={isDownloading ? <CircularProgress size={18} color="inherit" /> : <DownloadIcon />}
                                 fullWidth
-                                disabled={isDownloading}
+                                disabled={isDownloading || !downloadInfo?.can_download}
                                 sx={{ py: { xs: 1, sm: 1.2 }, borderRadius: 2, fontWeight: 600 }}
                               >
-                                {isDownloading ? 'Packaging Results…' : 'Download All Results'}
+                                {isDownloading ? 'Packaging Results…' : alreadyDownloaded ? 'Already Downloaded' : 'Download All Results'}
                               </Button>
+                              {!isDownloading && !downloadInfo?.can_download && (
+                                <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
+                                  {!correctorsPlaced
+                                    ? 'Place angle correctors to download the results.'
+                                    : alreadyDownloaded
+                                      ? `Downloaded${downloadInfo.downloaded_at ? ` on ${new Date(downloadInfo.downloaded_at).toLocaleString()}` : ''}. Make a change to download again.`
+                                      : 'Checking download status…'}
+                                </Typography>
+                              )}
+                              {downloadError && <Alert severity="error" sx={{ fontSize: '0.85rem' }}>{downloadError}</Alert>}
                               <Button
-                                onClick={() => { saveTeeth(); onComplete?.(); }}
+                                onClick={handleFinish}
                                 variant="outlined"
                                 fullWidth
                                 sx={{ py: { xs: 1, sm: 1.2 }, borderRadius: 2, fontWeight: 600 }}

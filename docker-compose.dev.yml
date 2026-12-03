@@ -13,3 +13,6 @@ services:
       - .env
     environment:
       - CHOKIDAR_USEPOLLING=true
+      # Inside the container 127.0.0.1 is the container itself; reach the
+      # backend published on the host. Overrides API_PROXY_TARGET from .env.
+      - API_PROXY_TARGET=http://host.docker.internal:8000

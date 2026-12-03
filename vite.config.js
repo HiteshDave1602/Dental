@@ -1,9 +1,9 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 // https://vitejs.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     tailwindcss(),
@@ -37,13 +37,14 @@ export default defineConfig({
     strictPort: true,
     // The live API permits the deployed frontend origin but rejects localhost.
     // During local development Vite forwards same-origin /api requests to it,
-    // so the browser never makes a cross-origin request.
+    // so the browser never makes a cross-origin request. API_PROXY_TARGET has
+    // no VITE_ prefix on purpose: it is dev-server config, never bundled.
     proxy: {
       '/api': {
-        target: 'https://mypathfinder-api.duckdns.org',
+        target: loadEnv(mode, process.cwd(), '').API_PROXY_TARGET || 'http://127.0.0.1:8000',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ''),
       },
     },
   },
-})
+}))
