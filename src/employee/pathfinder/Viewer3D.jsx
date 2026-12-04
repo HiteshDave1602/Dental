@@ -208,14 +208,15 @@ export default function Viewer3D({ job, visibleInstances, hoveredInstance, seedP
           top: 16,
           left: 16,
           zIndex: 10,
-          bgcolor: 'rgba(0, 0, 0, 0.7)',
+          bgcolor: 'rgba(255, 255, 255, 0.8)',
+          border: '1px solid #9cd5ff',
           backdropFilter: 'blur(10px)',
           px: 2,
           py: 1,
           borderRadius: 2,
         }}
       >
-        <Typography variant="caption" sx={{ fontWeight: 600, color: 'white' }}>
+        <Typography variant="caption" sx={{ fontWeight: 600, color: '#0a2472' }}>
           3D Alignment Viewer
         </Typography>
       </Box>
@@ -227,7 +228,8 @@ export default function Viewer3D({ job, visibleInstances, hoveredInstance, seedP
           top: 16,
           right: 16,
           zIndex: 10,
-          bgcolor: 'rgba(0, 0, 0, 0.7)',
+          bgcolor: 'rgba(255, 255, 255, 0.8)',
+          border: '1px solid #9cd5ff',
           backdropFilter: 'blur(10px)',
           borderRadius: 2,
           p: 0.5,
@@ -240,8 +242,8 @@ export default function Viewer3D({ job, visibleInstances, hoveredInstance, seedP
           onChange={(_e, v) => v && setCameraMode(v)}
           sx={{
             '& .MuiToggleButton-root': {
-              color: 'rgba(255,255,255,0.7)',
-              borderColor: 'rgba(255,255,255,0.25)',
+              color: 'rgba(18,52,77,0.8)',
+              borderColor: '#9cd5ff',
               fontSize: '0.7rem',
               py: 0.25,
               px: 1,
@@ -249,7 +251,7 @@ export default function Viewer3D({ job, visibleInstances, hoveredInstance, seedP
             },
             '& .Mui-selected': {
               color: 'white !important',
-              bgcolor: 'rgba(33,150,243,0.5) !important',
+              bgcolor: '#072ac8 !important',
             },
           }}
         >
@@ -265,14 +267,15 @@ export default function Viewer3D({ job, visibleInstances, hoveredInstance, seedP
           bottom: 16,
           right: 16,
           zIndex: 10,
-          bgcolor: 'rgba(0, 0, 0, 0.6)',
+          bgcolor: 'rgba(255, 255, 255, 0.8)',
+          border: '1px solid #9cd5ff',
           backdropFilter: 'blur(10px)',
           px: 2,
           py: 1,
           borderRadius: 2,
         }}
       >
-        <Typography variant="caption" sx={{ color: 'white', fontSize: '0.7rem' }}>
+        <Typography variant="caption" sx={{ color: '#12344D', fontSize: '0.7rem' }}>
           🖱️ Drag to rotate • Scroll to zoom • Right-click to pan
         </Typography>
       </Box>
@@ -286,7 +289,7 @@ export default function Viewer3D({ job, visibleInstances, hoveredInstance, seedP
             : { position: [0, 0, 150], fov: 50 }}
           shadows
           gl={{ antialias: true, alpha: true }}
-          style={{ background: 'linear-gradient(180deg, #1a1a2e 0%, #16213e 100%)' }}
+          style={{ background: 'radial-gradient(ellipse at center, #ffffff 0%, #f6fbfe 45%, #dcefff 100%)' }}
         >
           {/* Enhanced Lighting */}
           <ambientLight intensity={0.5} />

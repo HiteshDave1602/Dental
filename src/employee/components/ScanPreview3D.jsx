@@ -31,7 +31,6 @@ const ScanPreview3D = ({ file, wireframe = false, orthographic = false }) => {
     setError('');
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#031022');
 
     const camera = orthographic
       ? new THREE.OrthographicCamera(-1.5, 1.5, 1.5, -1.5, 0.1, 2000)
@@ -198,10 +197,10 @@ const ScanPreview3D = ({ file, wireframe = false, orthographic = false }) => {
   }, [file, wireframe, orthographic]);
 
   return (
-    <div className="relative h-full w-full rounded-xl overflow-hidden">
+    <div className="relative h-full w-full rounded-xl overflow-hidden bg-[radial-gradient(ellipse_at_center,#ffffff_0%,#f6fbfe_45%,#dcefff_100%)]">
       <div ref={mountRef} className="h-full w-full" />
-      {loading ? <div className="absolute inset-0 grid place-content-center text-sm text-slate-300 bg-[#031022]/65">Loading 3D preview...</div> : null}
-      {error ? <div className="absolute inset-0 grid place-content-center text-sm text-rose-300 bg-[#031022]/90 px-4 text-center">{error}</div> : null}
+      {loading ? <div className="absolute inset-0 grid place-content-center text-sm text-slate-600 bg-[#f6fbfe]/80">Loading 3D preview...</div> : null}
+      {error ? <div className="absolute inset-0 grid place-content-center text-sm text-rose-600 bg-[#f6fbfe]/90 px-4 text-center">{error}</div> : null}
     </div>
   );
 };

@@ -18,13 +18,11 @@ import SearchIcon from '@mui/icons-material/Search';
 import DownloadIcon from '@mui/icons-material/Download';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import SpeedIcon from '@mui/icons-material/Speed';
-import JSZip from 'jszip';
-import { jsPDF } from 'jspdf';
 import {
   default as api,
   getAlignmentState, calculateAngles, placeAngleCorrectors, searchAroundPoint,
   rotateAnalog, setInstanceVendor, listVendors,
-  extractErrorMessage, assetUrl,
+  extractErrorMessage,
 } from '../../Script/api';
 import { useCaseStore } from '../../store/caseStore';
 import JobDashboard from './JobDashboard';
@@ -32,7 +30,7 @@ import InstanceWarnings from './InstanceWarnings';
 import TeethLibraryPanel from './TeethLibraryPanel';
 import Viewer3D from './Viewer3D';
 import theme from './theme';
-import { buildExportFiles } from './exportFiles';
+import { buildResultsZip } from './resultsZip';
 
 const READY_STATUSES = new Set(['completed', 'awaiting_review']);
 const FAILED_STATUSES = new Set(['failed', 'error']);
@@ -45,10 +43,6 @@ const FAILED_STATUSES = new Set(['failed', 'error']);
 // fields here too rather than trusting `status` alone.
 const isJobReady = (state) => READY_STATUSES.has(state?.status) || READY_STATUSES.has(state?.engine_status);
 const isJobFailed = (state) => FAILED_STATUSES.has(state?.status) || FAILED_STATUSES.has(state?.engine_status);
-
-// Download artifact URLs must be fetched directly (they are signed, expiring
-// proxy URLs), never cached.
-const fileUrl = (p) => assetUrl(p);
 
 // ── Per-instance analog clocking (same pattern as Pathfinder's ResultsDisplay)
 // Local draft + Save button: dragging only updates the preview; Save commits.
@@ -495,134 +489,10 @@ function SuperimposeStep({ caseId, scanFile, onComplete }) {
       const info = await fetchDownloadInfo();
       if (!info?.can_download) return;
 
-      const zip = new JSZip();
-      const token = sessionStorage.getItem('employee_token');
-      // no-store: scan-body files are rewritten under the same URL on a swap,
-      // so a cached copy could be stale.
-      const fetchFile = async (url) => {
-        const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-        if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
-        return res.arrayBuffer();
-      };
-      // Every file must arrive: a partial ZIP would still use up the download.
-      for (const { zipPath, path } of buildExportFiles(job, toothInstanceMap)) {
-        zip.file(zipPath, await fetchFile(fileUrl(path)));
-      }
-
-      const doc = new jsPDF();
-      let y = 15;
-      const lineH = 7;
-      const pageH = 280;
-      const checkPage = () => { if (y > pageH) { doc.addPage(); y = 15; } };
-
-      doc.setFontSize(18);
-      doc.text('Alignment Results Report', 105, y, { align: 'center' });
-      y += lineH + 4;
-      doc.setFontSize(10);
-      doc.setTextColor(100);
-      doc.text(`Case: ${caseRef || caseId || 'N/A'}`, 14, y);
-      y += lineH;
-      if (patientName) { doc.text(`Patient: ${patientName}`, 14, y); y += lineH; }
-      doc.text(`Date: ${new Date().toLocaleDateString()}`, 14, y);
-      y += lineH;
-      doc.text(`Total Implants Detected: ${job.summary?.instances?.length ?? 0}`, 14, y);
-      y += lineH + 4;
-      doc.setTextColor(0);
-
-      if (Object.keys(toothInstanceMap).length > 0) {
-        doc.setFontSize(13);
-        doc.text('Tooth Assignments', 14, y);
-        y += lineH + 2;
-        doc.setFontSize(10);
-        doc.setFont(undefined, 'bold');
-        doc.text('Instance #', 14, y);
-        doc.text('Tooth #', 60, y);
-        doc.text('Library', 100, y);
-        doc.text('Angle', 150, y);
-        doc.setFont(undefined, 'normal');
-        y += lineH - 2;
-        doc.line(14, y, 196, y);
-        y += lineH;
-        for (const [instIdx, toothNum] of Object.entries(toothInstanceMap)) {
-          checkPage();
-          const idx = Number(instIdx);
-          const inst = job.summary?.instances?.find((i) => i.index === idx);
-          const angleResult = job.calculateAngles?.instance_results?.find((r) => r.instance_index === idx);
-          const angle = angleResult ? `${Number(angleResult.angle).toFixed(2)}°` : '-';
-          // The implant library picked for that tooth in the Teeth & Library
-          // panel; falls back to the detected scan-body vendor when the user
-          // didn't pick one.
-          const lib = toothAssignments[toothNum];
-          const libLabel = lib
-            ? `${lib.company_name}${lib.angle_alignment != null ? ` · ${lib.angle_alignment}°` : ''}`
-            : inst?.vendor_name || inst?.vendor_id || '-';
-          doc.text(`#${idx}`, 14, y);
-          doc.text(`#${toothNum}`, 60, y);
-          doc.text(libLabel, 100, y);
-          doc.text(angle, 150, y);
-          y += lineH;
-        }
-        y += lineH;
-      }
-
-      if (job.calculateAngles?.instance_results?.length) {
-        checkPage();
-        doc.setFontSize(13);
-        doc.text('Deviation from Optimal Insertion Axis', 14, y);
-        y += lineH + 2;
-        doc.setFontSize(10);
-        doc.setFont(undefined, 'bold');
-        doc.text('Instance #', 14, y);
-        doc.text('Tooth', 60, y);
-        doc.text('Vendor', 85, y);
-        doc.text('Angle (°)', 140, y);
-        doc.setFont(undefined, 'normal');
-        y += lineH - 2;
-        doc.line(14, y, 196, y);
-        y += lineH;
-        for (const r of job.calculateAngles.instance_results) {
-          checkPage();
-          const tooth = toothInstanceMap[r.instance_index];
-          const inst = job.summary?.instances?.find((i) => i.index === r.instance_index);
-          doc.text(`#${r.instance_index}`, 14, y);
-          doc.text(tooth ? `#${tooth}` : '-', 60, y);
-          doc.text(inst?.vendor_name || inst?.vendor_id || '-', 85, y);
-          doc.text(`${Number(r.angle).toFixed(2)}°`, 140, y);
-          y += lineH;
-        }
-        y += lineH;
-      }
-
-      if (job.placeCorrectors?.instance_correctors?.length) {
-        checkPage();
-        doc.setFontSize(13);
-        doc.text('Angle Correctors', 14, y);
-        y += lineH + 2;
-        doc.setFontSize(10);
-        doc.setFont(undefined, 'bold');
-        doc.text('Instance #', 14, y);
-        doc.text('Tooth', 60, y);
-        doc.text('Corrector #', 85, y);
-        doc.text('Angle (°)', 140, y);
-        doc.setFont(undefined, 'normal');
-        y += lineH - 2;
-        doc.line(14, y, 196, y);
-        y += lineH;
-        for (const c of job.placeCorrectors.instance_correctors) {
-          checkPage();
-          const tooth = toothInstanceMap[c.instance_index];
-          doc.text(`#${c.instance_index}`, 14, y);
-          doc.text(tooth ? `#${tooth}` : '-', 60, y);
-          doc.text(String(c.corrector_index).padStart(2, '0'), 85, y);
-          doc.text(`${Number(c.angle).toFixed(2)}°`, 140, y);
-          y += lineH;
-        }
-      }
-
-      const pdfBlob = doc.output('blob');
-      zip.file('report/angles_labels_report.pdf', pdfBlob);
-
-      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const libraryLabels = Object.fromEntries(Object.entries(toothAssignments || {}).map(([t, lib]) => [
+        t, `${lib.company_name}${lib.angle_alignment != null ? ` · ${lib.angle_alignment}°` : ""}`,
+      ]));
+      const zipBlob = await buildResultsZip(job, toothInstanceMap, { caseLabel: caseRef || caseId, patientName, libraryLabels });
 
       // Record BEFORE handing the file over, so a recorded download always
       // matches a file the user got. 409 = the data changed meanwhile, or
@@ -791,6 +661,7 @@ function SuperimposeStep({ caseId, scanFile, onComplete }) {
                           )}
                         </FormGroup>
                       </Paper>
+
 
                       {/* 3) Add a missed instance (before angles calculated) */}
                       {!job.calculateAngles?.instance_results && (
@@ -967,6 +838,14 @@ function SuperimposeStep({ caseId, scanFile, onComplete }) {
                       {visibleResults.length > 0 && !job.placeCorrectors?.instance_correctors && (
                         <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 3 }}>
                           <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+                            <Stack spacing={1.5}>
+                            <Box>
+                              <Typography variant="h6" sx={{ fontWeight: 700 }}>Angle Correctors</Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                Place a corrector on each of the {visibleResults.length} selected instance{visibleResults.length === 1 ? '' : 's'} to
+                                compensate for the angles calculated above.
+                              </Typography>
+                            </Box>
                             <Button
                               onClick={handlePlaceAngleCorrectors}
                               variant="contained"
@@ -981,6 +860,7 @@ function SuperimposeStep({ caseId, scanFile, onComplete }) {
                                 </Box>
                               ) : ('Place Angle Correctors')}
                             </Button>
+                            </Stack>
                           </CardContent>
                         </Card>
                       )}

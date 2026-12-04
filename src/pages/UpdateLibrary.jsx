@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
+import { confirmDialog } from '../components/ConfirmDialog';
 import api, { RESOLVED_BASE_URL, extractErrorMessage, notifySuccess, notifyError } from '../Script/api';
 
 const ASSET_LABELS = {
@@ -64,7 +65,11 @@ const UpdateLibrary = () => {
 
     const handleToggleArchive = async () => {
         const next = !library.is_archived;
-        if (next && !window.confirm('Archive this library? It will no longer be selectable for new cases.')) return;
+        if (next && !(await confirmDialog({
+            title: 'Archive this library?',
+            message: 'It will no longer be selectable for new cases.',
+            confirmLabel: 'Archive',
+        }))) return;
         setArchiving(true);
         try {
             await api.libraries.setArchived(id, next);

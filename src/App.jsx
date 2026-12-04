@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Navigate, Route, Routes } from 'react-router-d
 import { GlobalProvider, useGlobal } from './context/GlobalContext';
 import DashboardLayout from './components/layout/DashboardLayout';
 import { ToastContainer } from 'react-toastify';
+import { ConfirmDialogHost } from './components/ConfirmDialog';
 import { ContextProviderClass } from './ContextProvider';
 import { EmployeeProvider, useEmployee } from './context/EmployeeContext';
 import EmployeeLayout from './employee/EmployeeLayout';
@@ -144,6 +145,7 @@ function App() {
     <Router>
       <RootRouter />
       <ToastContainer position="top-right" autoClose={4000} />
+      <ConfirmDialogHost />
     </Router>
   );
 }

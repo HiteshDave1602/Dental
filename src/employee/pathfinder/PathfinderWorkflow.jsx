@@ -1,16 +1,13 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import {
   default as api,
-  getAlignmentState, searchAroundPoint, placeInstanceManually,
-  extractErrorMessage,
+  getAlignmentState, searchAroundPoint, placeInstanceManually, deleteInstance,
+  extractErrorMessage, notifySuccess, notifyError,
 } from '../../Script/api';
 import {
   Box,
   Typography,
   Paper,
-  Checkbox,
-  FormControlLabel,
-  FormGroup,
   Container,
   Stack,
   Fade,
@@ -18,10 +15,11 @@ import {
   FormControl, Select, MenuItem,
   Button, Card, CardContent, CircularProgress, Alert,
 } from '@mui/material';
+import { confirmDialog } from '../../components/ConfirmDialog';
 import { ThemeProvider } from '@mui/material/styles';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import SearchIcon from '@mui/icons-material/Search';
-import InstanceWarnings from './InstanceWarnings';
+import AlignmentAccuracy from './AlignmentAccuracy';
 import JobDashboard from './JobDashboard';
 import Viewer3D from './Viewer3D';
 import theme from './theme';
@@ -209,6 +207,31 @@ function PathfinderApp({ caseId, scanFile, onComplete, requestGo = 0 }) {
 
   const [searchVendorId, setSearchVendorId] = useState('');
 
+  // Remove a false-positive instance. The engine drops any angle results, so
+  // clear the cached ones along with it.
+  const [deletingIndex, setDeletingIndex] = useState(null);
+  const handleDeleteInstance = useCallback(async (index) => {
+    if (!caseId || deletingIndex !== null) return;
+    if (!(await confirmDialog({
+      title: `Delete instance #${index}?`,
+      message: 'This removes the instance from the alignment and clears any calculated angles. It cannot be undone.',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    }))) return;
+    setDeletingIndex(index);
+    try {
+      await deleteInstance(caseId, index);
+      const state = await getAlignmentState(caseId);
+      setJob({ ...state, calculateAngles: null, placeCorrectors: null });
+      setHoveredInstance(null);
+      notifySuccess(`Instance #${index} deleted`);
+    } catch (e) {
+      notifyError(extractErrorMessage(e, 'Could not delete the instance'));
+    } finally {
+      setDeletingIndex(null);
+    }
+  }, [caseId, deletingIndex]);
+
   // The shared top navigation bar's Continue button lands here: advance to the
   // Angle Calculation step, but only once the alignment job is ready for review.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -302,8 +325,12 @@ function PathfinderApp({ caseId, scanFile, onComplete, requestGo = 0 }) {
                       the search button out of view. */}
                   <Stack spacing={{ xs: 2, sm: 3 }} sx={{ overflowY: 'auto', maxHeight: { xs: '500px', sm: '600px', md: '700px' }, pr: { xs: 0, sm: 1 }, '& > *': { flexShrink: 0 } }}>
 
-                    {/* Detection warnings — the reviewer decides here whether to keep each instance */}
-                    <InstanceWarnings instances={job.summary.instances} onPreviewInstance={setHoveredInstance} />
+                    {/* Per-instance fitness/RMSE + warnings — information only, never blocks Continue */}
+                    <AlignmentAccuracy
+                      instances={job.summary.instances}
+                      selected={hoveredInstance}
+                      onSelect={setHoveredInstance}
+                    />
 
                     {/* Search for a missed instance */}
                     <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 3 }}>
@@ -454,111 +481,76 @@ function PathfinderApp({ caseId, scanFile, onComplete, requestGo = 0 }) {
                       </CardContent>
                     </Card>
 
-                    {/* Visibility Controls + per-instance rows */}
-                    <Paper
-                      elevation={0}
-                      sx={{
-                        p: { xs: 2, sm: 2.5 },
-                        border: '1px solid',
-                        borderColor: 'divider',
-                        borderRadius: 3,
-                      }}
-                    >
-                      <Typography variant="h6" gutterBottom sx={{ fontWeight: 600, mb: 2, fontSize: { xs: '1rem', sm: '1.25rem' } }}>
-                        Visibility Controls
-                      </Typography>
-                      <FormGroup>
-                        {/* Denture Scan toggle — hidden; the scan stays visible (scene: true by default).
-                        <FormControlLabel
-                          control={
-                            <Checkbox
-                              checked={visibleInstances['scene']}
-                              onChange={() => handleVisibilityChange('scene')}
-                              color="primary"
-                            />
-                          }
-                          label={
-                            <Box>
-                              <Typography variant="body2" sx={{ fontWeight: 600 }}>Denture Scan</Typography>
-                              <Typography variant="caption" color="text.secondary">Primary dental mesh</Typography>
-                            </Box>
-                          }
-                        /> */}
-                        {/* {job.summary.instances.map(inst => (
-                          <Box
-                            key={inst.index}
-                            onMouseEnter={() => setHoveredInstance(inst.index)}
-                            onMouseLeave={() => setHoveredInstance(null)}
-                            sx={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              borderRadius: 1,
-                              px: 0.5,
-                              transition: 'background-color 120ms',
-                              '&:hover': { bgcolor: 'action.hover' },
-                            }}
-                          >
-                            <FormControlLabel
-                              sx={{ flex: 1, mr: 0 }}
-                              control={
-                                <Checkbox
-                                  checked={!!visibleInstances[inst.index]}
-                                  onChange={() => handleVisibilityChange(inst.index)}
-                                  sx={{
-                                    color: 'secondary.main',
-                                    '&.Mui-checked': { color: 'secondary.main' },
-                                  }}
-                                />
-                              }
-                              label={
-                                <Box>
-                                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                                    Instance #{inst.index}
-                                  </Typography>
-                                  {allVendors.length <= 1 && inst.vendor_name && (
-                                    <Typography variant="caption" color="text.secondary">
-                                      {inst.vendor_name}
-                                    </Typography>
-                                  )}
-                                </Box>
-                              }
-                            />
-                            {allVendors.length > 1 && (
-                              <FormControl size="small" sx={{ minWidth: 110, mr: 0.5 }}>
-                                <Select
-                                  value={inst.scan_body_vendor_id ?? inst.vendor_id ?? ''}
-                                  displayEmpty
-                                  inputProps={{ 'aria-label': `Scan body vendor for instance ${inst.index}` }}
-                                  onChange={(e) => {
-                                    const current = inst.scan_body_vendor_id ?? inst.vendor_id;
-                                    if (e.target.value && e.target.value !== current) {
-                                      handleSetInstanceVendor(inst.index, e.target.value);
-                                    }
-                                  }}
-                                >
-                                  {allVendors.map((v) => (
-                                    <MenuItem key={v.id} value={v.id}>{v.name}</MenuItem>
-                                  ))}
-                                </Select>
-                              </FormControl>
-                            )}
-                            <Tooltip title={`Delete instance #${inst.index}`}>
-                              <span>
-                                <IconButton
-                                  size="small"
-                                  color="error"
-                                  onClick={() => handleDeleteInstance(inst.index)}
-                                  disabled={!!isDeleting}
-                                >
-                                  <DeleteOutlineIcon fontSize="small" />
-                                </IconButton>
-                              </span>
-                            </Tooltip>
+                    {/* Detected instances — hover to highlight in the viewer, delete false positives */}
+                    <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 3 }}>
+                      <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
+                        <Stack spacing={1.5}>
+                          <Box>
+                            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                              Detected Instances ({job.summary?.instances?.length ?? 0})
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              Hover to highlight in the 3D viewer. Delete any that were placed by mistake.
+                            </Typography>
                           </Box>
-                        ))} */}
-                      </FormGroup>
-                    </Paper>
+
+                          {(job.summary?.instances?.length ?? 0) === 0 ? (
+                            <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
+                              No instances detected.
+                            </Typography>
+                          ) : (
+                            <Stack spacing={1}>
+                              {job.summary.instances.map((inst) => (
+                                <Box
+                                  key={inst.index}
+                                  onMouseEnter={() => setHoveredInstance(inst.index)}
+                                  onMouseLeave={() => setHoveredInstance(null)}
+                                  sx={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 1.5,
+                                    px: 1.5,
+                                    py: 1,
+                                    borderRadius: 2,
+                                    border: '1px solid',
+                                    borderColor: hoveredInstance === inst.index ? 'primary.light' : 'divider',
+                                    bgcolor: hoveredInstance === inst.index ? 'action.hover' : 'background.default',
+                                    transition: 'all 120ms',
+                                  }}
+                                >
+                                  <Box sx={{ width: 30, height: 30, borderRadius: '50%', bgcolor: 'primary.main', color: '#fff', display: 'grid', placeItems: 'center', fontSize: '0.75rem', fontWeight: 700, flexShrink: 0 }}>
+                                    {inst.index}
+                                  </Box>
+                                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                                    <Typography variant="body2" sx={{ fontWeight: 600 }}>Instance #{inst.index}</Typography>
+                                    {inst.vendor_name && (
+                                      <Typography variant="caption" color="text.secondary" noWrap display="block">
+                                        {inst.vendor_name}
+                                      </Typography>
+                                    )}
+                                  </Box>
+                                  <Tooltip title={`Delete instance #${inst.index}`}>
+                                    <span>
+                                      <IconButton
+                                        size="small"
+                                        color="error"
+                                        aria-label={`Delete instance ${inst.index}`}
+                                        onClick={() => handleDeleteInstance(inst.index)}
+                                        disabled={deletingIndex !== null}
+                                      >
+                                        {deletingIndex === inst.index
+                                          ? <CircularProgress size={18} color="inherit" />
+                                          : <DeleteOutlineIcon fontSize="small" />}
+                                      </IconButton>
+                                    </span>
+                                  </Tooltip>
+                                </Box>
+                              ))}
+                            </Stack>
+                          )}
+                        </Stack>
+                      </CardContent>
+                    </Card>
                   </Stack>
                 </Box>
               </Box>

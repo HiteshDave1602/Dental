@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { UploadCloud } from 'lucide-react';
 import StepProgress from '../components/StepProgress';
 import ScanPreview3D from '../components/ScanPreview3D';
+import { confirmDialog } from '../../components/ConfirmDialog';
 import VendorSelect from './VendorSelect';
 // PATHFINDER INTEGRATION: after Step 1 (New Case → Next), the scan-body
 // alignment workflow ported from the standalone `pathfinder` app takes over.
@@ -397,8 +398,13 @@ const EmployeeNewCase = () => {
 
   // Explicit "start fresh" — resumes never happen by accident, and discarding a
   // draft is always confirmed.
-  const confirmStartNew = () => {
-    if (window.confirm('Discard this in-progress case and start a new one?')) {
+  const confirmStartNew = async () => {
+    if (await confirmDialog({
+      title: 'Start a new case?',
+      message: 'This in-progress case will be discarded.',
+      confirmLabel: 'Discard & Start New',
+      tone: 'danger',
+    })) {
       handleStartNew();
     }
   };
@@ -604,7 +610,7 @@ const EmployeeNewCase = () => {
                     ))}
                   </div>
                   <ScanPreview3D file={upload} wireframe={wireframeMode} orthographic={orthographicMode} />
-                  <div className="absolute left-3 bottom-3 text-xs text-white">🖱 Drag · Scroll · Right-click to pan</div>
+                  <div className="absolute left-3 bottom-3 text-xs text-[#12344D]/80">🖱 Drag · Scroll · Right-click to pan</div>
                 </div>
               </div>
             )}
