@@ -54,7 +54,6 @@ const ResultsViewer3D = ({ meshes = [], wireframe = false, orthographic = false 
     setFailedIds(new Set());
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#031022');
 
     const camera = orthographic
       ? new THREE.OrthographicCamera(-1.5, 1.5, 1.5, -1.5, 0.1, 5000)
@@ -190,20 +189,20 @@ const ResultsViewer3D = ({ meshes = [], wireframe = false, orthographic = false 
   const failedCount = failedIds.size;
 
   return (
-    <div className="relative h-full w-full rounded-xl overflow-hidden">
+    <div className="relative h-full w-full rounded-xl overflow-hidden bg-[radial-gradient(ellipse_at_center,#ffffff_0%,#f6fbfe_45%,#dcefff_100%)]">
       <div ref={mountRef} className="h-full w-full" />
       {entries.length === 0 ? (
-        <div className="absolute inset-0 grid place-content-center text-sm text-slate-400 bg-[#031022]/90">
+        <div className="absolute inset-0 grid place-content-center text-sm text-slate-500 bg-[#f6fbfe]/90">
           No meshes to display yet.
         </div>
       ) : null}
       {loading && entries.length > 0 ? (
-        <div className="absolute inset-0 grid place-content-center text-sm text-slate-300 bg-[#031022]/65">
+        <div className="absolute inset-0 grid place-content-center text-sm text-slate-600 bg-[#f6fbfe]/80">
           Loading 3D preview...
         </div>
       ) : null}
       {!loading && failedCount > 0 ? (
-        <div className="absolute bottom-3 right-3 text-[11px] text-amber-300 bg-black/50 rounded-full px-2 py-1">
+        <div className="absolute bottom-3 right-3 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-1">
           {failedCount} mesh{failedCount === 1 ? '' : 'es'} failed to load
         </div>
       ) : null}

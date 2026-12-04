@@ -1,8 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronUp, Search } from 'lucide-react';
-import api, { notifyError } from '../../Script/api';
-import { useCaseStore } from '../../store/caseStore';
+import { ChevronDown, ChevronUp, Download, Search } from 'lucide-react';
+import api, { extractErrorMessage, getAlignmentState, notifyError } from '../../Script/api';
+import { buildResultsZip } from '../pathfinder/resultsZip';
 
 const STATUS_CLASS = {
   completed: 'bg-[#159FE8] text-white border-[#159FE8] shadow-sm shadow-[#159FE8]/40',
@@ -18,16 +17,11 @@ const TOLERANCE_CLASS = {
 };
 
 const EmployeeMyCases = () => {
-  const navigate = useNavigate();
-  const resumeCase = useCaseStore((s) => s.resumeCase);
-
   const [cases, setCases] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [resumingId, setResumingId] = useState(null);
 
   // Alignment results per case, loaded on demand. Previously this page showed
   // nothing about a case's analysis at all — the review workflow's output was
@@ -52,33 +46,43 @@ const EmployeeMyCases = () => {
     }
   };
 
-  const handleResumeCase = async (e, row) => {
-    e.stopPropagation();
-    if (row.status === 'completed') return;
-    setResumingId(row.id);
+  // Re-download a finished case's results. Unlike the review step this is not
+  // gated or recorded: the one-download-per-version rule lives there only.
+  const [downloadingId, setDownloadingId] = useState(null);
+  const handleDownload = async (row, analysis) => {
+    setDownloadingId(row.id);
     try {
-      const res = await api.employee.cases.get(row.id);
-      const caseData = res.data?.data || res.data;
-      resumeCase(caseData);
-      navigate('/new-case');
-    } catch {
-      notifyError('Failed to load case. Please try again.');
+      const [job, teethRes] = await Promise.all([getAlignmentState(row.id), api.employee.cases.getTeeth(row.id)]);
+      const payload = teethRes?.data?.data ?? teethRes?.data ?? [];
+      const teeth = Array.isArray(payload) ? payload : payload?.teeth || [];
+      const toothInstanceMap = Object.fromEntries(
+        teeth.filter((t) => t.instance_index != null).map((t) => [t.instance_index, String(t.tooth_number)]),
+      );
+      const libraryLabels = Object.fromEntries(
+        (analysis?.results || []).filter((r) => r.library_name).map((r) => [r.tooth_number, r.library_name]),
+      );
+      const zipBlob = await buildResultsZip(job, toothInstanceMap, {
+        caseLabel: row.case_reference, patientName: row.patient_name, libraryLabels,
+      });
+      const { saveAs } = await import('file-saver');
+      saveAs(zipBlob, `alignment_results_${row.case_reference || row.id}.zip`);
+    } catch (err) {
+      notifyError(extractErrorMessage(err, err?.message || 'Download failed. Please try again.'));
     } finally {
-      setResumingId(null);
+      setDownloadingId(null);
     }
   };
 
   const loadCases = async () => {
     setLoading(true);
     try {
-      const params = { page, limit: 20 };
+      const params = { page, limit: 20, scope: 'finished' };
       if (search) params.search = search;
-      if (statusFilter) params.status = statusFilter;
 
       const res = await api.employee.cases.list(params);
       setCases(res.data?.data || []);
       setTotal(res.data?.pagination?.total || 0);
-    } catch (err) {
+    } catch {
       notifyError('Failed to load cases');
     } finally {
       setLoading(false);
@@ -87,7 +91,8 @@ const EmployeeMyCases = () => {
 
   useEffect(() => {
     loadCases();
-  }, [page, statusFilter]);
+  }, [page]);
+
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -115,7 +120,7 @@ const EmployeeMyCases = () => {
         <h2 className="employee-heading text-[#12344D]">
           Case History <span className="text-[#072ac8]">({total})</span>
         </h2>
-        <form onSubmit={handleSearch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 w-full lg:w-auto">
+        <form onSubmit={handleSearch} className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full lg:w-auto">
           <div className="relative w-full">
             <Search size={15} className="absolute left-3 top-3 text-[#12344D]/50" />
             <input
@@ -125,17 +130,6 @@ const EmployeeMyCases = () => {
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <select
-            className="glass-input h-10 px-3 w-full"
-            value={statusFilter}
-            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
-          >
-            <option value="">All Status</option>
-            <option value="pending">Pending</option>
-            <option value="processing">Processing</option>
-            <option value="completed">Completed</option>
-            <option value="failed">Failed</option>
-          </select>
           <button type="submit" className="glass-input h-10 px-3 w-full text-[#072ac8] text-sm font-semibold hover:bg-[#c1e5ff]/40">Search</button>
           <button type="button" onClick={exportAll} className="gradient-btn h-10 px-4 text-white font-semibold w-full">Export CSV</button>
         </form>
@@ -150,14 +144,8 @@ const EmployeeMyCases = () => {
           <>
             <div className="grid grid-cols-1 gap-3 p-3 md:hidden">
               {cases.map((row) => {
-                const isResumable = row.status !== 'completed';
-                const isResuming = resumingId === row.id;
                 return (
-                  <article
-                    key={row.id}
-                    onClick={isResumable ? (e) => handleResumeCase(e, row) : undefined}
-                    className={`rounded-xl border border-[#9cd5ff] bg-[#c1e5ff]/30 p-3 ${isResumable ? 'cursor-pointer hover:bg-[#c1e5ff]/55 transition-colors' : ''}`}
-                  >
+                  <article key={row.id} className="rounded-xl border border-[#9cd5ff] bg-[#c1e5ff]/30 p-3">
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-sm text-[#12344D] font-semibold">{row.case_reference}</p>
                       <span className={`text-xs px-2 py-1 rounded-full border ${STATUS_CLASS[row.status] || 'border-[#9cd5ff] text-[#12344D]/60'}`}>{row.status}</span>
@@ -165,11 +153,6 @@ const EmployeeMyCases = () => {
                     <p className="text-sm text-[#12344D]/80 mt-2">{row.patient_name} · Age {row.patient_age}</p>
                     <p className="text-xs text-[#12344D]/60 mt-1">Teeth: {(row.teeth || []).map((t) => t.tooth_number).join(', ') || '—'}</p>
                     <p className="text-xs text-[#12344D]/60 mt-1">Date: {row.case_date || '—'}</p>
-                    {isResumable && (
-                      <p className="text-xs text-[#072ac8] font-semibold mt-2">
-                        {isResuming ? 'Loading…' : 'Resume →'}
-                      </p>
-                    )}
                   </article>
                 );
               })}
@@ -191,14 +174,9 @@ const EmployeeMyCases = () => {
                 {cases.map((row) => {
                   const analysis = results[row.id];
                   const isOpen = expanded === row.id;
-                  const isResumable = row.status !== 'completed';
-                  const isResuming = resumingId === row.id;
                   return (
                     <Fragment key={row.id}>
-                      <tr
-                        onClick={isResumable ? (e) => handleResumeCase(e, row) : undefined}
-                        className={`border-t border-[#9cd5ff]/40 ${isResumable ? 'cursor-pointer hover:bg-[#c1e5ff]/55 transition-colors' : 'hover:bg-[#c1e5ff]/35'}`}
-                      >
+                      <tr className="border-t border-[#9cd5ff]/40 hover:bg-[#c1e5ff]/35">
                         <td className="p-3 text-[#12344D] break-words font-semibold">{row.case_reference}</td>
                         <td className="p-3 text-[#12344D]/80 break-words">{row.patient_name}</td>
                         <td className="p-3 text-[#12344D]/80">{row.patient_age}</td>
@@ -210,20 +188,14 @@ const EmployeeMyCases = () => {
                           </span>
                         </td>
                         <td className="p-3">
-                          {isResumable ? (
-                            <span className="text-xs text-[#072ac8] font-semibold">
-                              {isResuming ? 'Loading…' : 'Resume →'}
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); toggleResults(row.id); }}
-                              className="text-xs text-[#072ac8] hover:text-[#0a2472] inline-flex items-center gap-1"
-                            >
-                              {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                              {isOpen ? 'Hide' : 'View'} angles
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => toggleResults(row.id)}
+                            className="text-xs text-[#072ac8] hover:text-[#0a2472] inline-flex items-center gap-1"
+                          >
+                            {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                            {isOpen ? 'Hide' : 'View'} angles
+                          </button>
                         </td>
                       </tr>
 
@@ -240,10 +212,21 @@ const EmployeeMyCases = () => {
                             )}
                             {analysis && analysis !== 'loading' && analysis !== 'none' && (
                               <div className="space-y-2">
-                                <div className="text-xs text-[#12344D]/60">
-                                  {analysis.total_implants} implant(s) · average{' '}
-                                  <span className="text-[#12344D] font-semibold">{analysis.average_angle}°</span>
-                                  {analysis.engine_version ? ` · engine ${analysis.engine_version}` : ''}
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="text-xs text-[#12344D]/60">
+                                    {analysis.total_implants} implant(s) · average{' '}
+                                    <span className="text-[#12344D] font-semibold">{analysis.average_angle}°</span>
+                                    {analysis.engine_version ? ` · engine ${analysis.engine_version}` : ''}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownload(row, analysis)}
+                                    disabled={downloadingId === row.id}
+                                    className="gradient-btn h-8 px-3 text-xs text-white font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                                  >
+                                    <Download size={14} />
+                                    {downloadingId === row.id ? 'Preparing…' : 'Download files'}
+                                  </button>
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                                   {(analysis.results || []).map((r) => (
