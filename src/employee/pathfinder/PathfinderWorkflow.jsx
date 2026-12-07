@@ -22,6 +22,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import AlignmentAccuracy from './AlignmentAccuracy';
 import JobDashboard from './JobDashboard';
 import Viewer3D from './Viewer3D';
+import ManualPlacementDemo from './ManualPlacementDemo';
 import theme from './theme';
 
 const READY_STATUSES = new Set(['completed', 'awaiting_review']);
@@ -433,20 +434,34 @@ function PathfinderApp({ caseId, scanFile, onComplete, requestGo = 0 }) {
                             </Button>
                           ) : (
                             <>
-                              <Stack spacing={0.5}>
-                                <Typography variant="body2" sx={{ fontWeight: manualTop ? 400 : 700 }}>
-                                  <Box component="span" sx={{ color: '#00e676' }}>●</Box>{' '}
-                                  1. Click the flat <strong>top</strong> of the scan body {manualTop ? '✓' : ''}
-                                </Typography>
-                                <Typography variant="body2" sx={{ fontWeight: manualTop && !manualSide ? 700 : 400 }}>
-                                  <Box component="span" sx={{ color: '#ffd600' }}>●</Box>{' '}
-                                  2. Click its <strong>side</strong> wall {manualSide ? '✓' : ''}
-                                </Typography>
-                                {manualTop && manualSide && (
-                                  <Typography variant="caption" color="text.secondary">
-                                    Click again to start over with a new top point.
+                              <ManualPlacementDemo />
+                              <Stack spacing={1}>
+                                <Box>
+                                  <Typography variant="body2" sx={{ fontWeight: manualTop ? 400 : 700 }}>
+                                    <Box component="span" sx={{ color: '#00e676' }}>●</Box>{' '}
+                                    1. Click the flat <strong>top</strong> of the scan body {manualTop ? '✓' : ''}
                                   </Typography>
-                                )}
+                                  <Typography variant="caption" color="text.secondary" component="div" sx={{ pl: 2 }}>
+                                    Rotate the model so you look down onto the scan body. Click near the
+                                    <strong> centre</strong> of the flat top surface, away from its rim. A green marker appears.
+                                  </Typography>
+                                </Box>
+                                <Box>
+                                  <Typography variant="body2" sx={{ fontWeight: manualTop && !manualSide ? 700 : 400 }}>
+                                    <Box component="span" sx={{ color: '#ffd600' }}>●</Box>{' '}
+                                    2. Click its <strong>side</strong> wall {manualSide ? '✓' : ''}
+                                  </Typography>
+                                  <Typography variant="caption" color="text.secondary" component="div" sx={{ pl: 2 }}>
+                                    Rotate to a side view. Click the vertical wall of the <strong>same</strong> scan body,
+                                    about <strong>halfway</strong> between the top and the gum. Avoid the gum, the top edge
+                                    and neighbouring teeth. A yellow marker appears.
+                                  </Typography>
+                                </Box>
+                                <Typography variant="caption" color="text.secondary">
+                                  {manualTop && manualSide
+                                    ? 'Both points set. Press Place Scan Body, or click the model again to start over from step 1.'
+                                    : 'Use Cancel to clear the points and exit.'}
+                                </Typography>
                               </Stack>
                               <Button
                                 onClick={() => handlePlaceManually(searchVendorId || null)}

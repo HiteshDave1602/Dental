@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, Crown, LogOut, Menu, Search, User } from 'lucide-react';
+import { Crown, LogOut, Menu, User } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEmployee } from '../../context/EmployeeContext';
 
@@ -44,24 +44,6 @@ const EmployeeTopbar = ({ title, onToggleSidebar }) => {
       </div>
 
       <div className="flex items-center gap-2.5">
-        <label className="hidden h-10 w-56 items-center gap-2 rounded-xl border border-[#9cd5ff] bg-[#f6fbfe] px-3 text-[#6ab0e3] transition-all focus-within:border-[#6ab0e3] focus-within:bg-white lg:flex">
-          <Search size={15} />
-          <input
-            type="search"
-            placeholder="Search workspace"
-            className="min-w-0 flex-1 bg-transparent text-xs text-[#12344D] outline-none placeholder:text-[#12344D]/45"
-          />
-        </label>
-
-        <button
-          type="button"
-          aria-label="Notifications"
-          className="relative grid h-10 w-10 place-content-center rounded-xl border border-[#9cd5ff] bg-[#f6fbfe] text-[#072ac8] transition-all hover:border-[#0a2472] hover:bg-[#0a2472] hover:text-white"
-        >
-          <Bell size={16} />
-          <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-[#6ab0e3] ring-2 ring-[#c1e5ff]" />
-        </button>
-
         <div ref={menuRef} className="relative">
           <button
             type="button"
