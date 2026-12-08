@@ -55,23 +55,26 @@ function Caption({ children, color, values, keyTimes }) {
   );
 }
 
-// Drop the Google Flow export at public/videos/manual-placement.mp4 and it
-// replaces the SVG below; until then (or if it fails to load) the SVG shows.
-const VIDEO_SRC = '/videos/manual-placement.mp4';
+// One clip showing both steps (top click, then side click). If it fails to load, the SVG below shows.
+const VIDEO_SRC = '/videos/3D_dental_scan_workflow_render_3fc2ad6c_1080p.mp4';
 
 export default function ManualPlacementDemo() {
   const [videoFailed, setVideoFailed] = useState(false);
+
   if (!videoFailed) {
     return (
-      <Box sx={{ borderRadius: 2, overflow: 'hidden', lineHeight: 0, boxShadow: '0 4px 14px rgba(11,16,32,0.25)' }}>
+      <Box sx={{ borderRadius: 2, overflow: 'hidden', lineHeight: 0, bgcolor: '#0b1020', boxShadow: '0 4px 14px rgba(11,16,32,0.25)' }}>
         <video
           src={VIDEO_SRC}
           autoPlay
           loop
           muted
           playsInline
+          preload="auto"
+          disablePictureInPicture
           width="100%"
-          aria-label="Video: click the centre of the flat top of the scan body, then click its side wall halfway down"
+          style={{ display: 'block', aspectRatio: '16 / 9', objectFit: 'cover' }}
+          aria-label="Video: look down and click the centre of the flat top of the scan body, then turn to a side view and click its side wall halfway down"
           onError={() => setVideoFailed(true)}
         />
       </Box>
