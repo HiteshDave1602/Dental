@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { setMeshCacheOwner } from '../employee/utils/meshCache';
 
 const EMPLOYEE_TOKEN_KEY = 'employee_token';
 
@@ -21,6 +22,9 @@ export const useAuthStore = create(
 
       setSession: (token, user) => {
         sessionStorage.setItem(EMPLOYEE_TOKEN_KEY, token);
+        // A different user on this browser must not inherit the previous
+        // user's cached patient scans.
+        setMeshCacheOwner(user?.email);
         set({ token, user });
       },
 

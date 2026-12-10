@@ -13,6 +13,7 @@ import { useCaseStore } from '../../store/caseStore';
 import api, { extractErrorMessage, notifyError, notifySuccess, getAlignmentState, RESOLVED_BASE_URL } from '../../Script/api';
 import EmployeeCreditIndicator from '../components/EmployeeCreditIndicator';
 import { cacheScanFile, getCachedScanFile, clearCachedScanFile } from '../utils/scanCache';
+import { seedUploadedScan } from '../utils/meshCache';
 
 const MB = 1024 * 1024;
 const fileSizeInMb = (size) => `${(size / MB).toFixed(2)} MB`;
@@ -320,7 +321,13 @@ const EmployeeNewCase = () => {
       // Cache whichever scan this case is working with, including when the job
       // already exists and the upload above was skipped — a refresh later in
       // the flow needs the File either way.
-      if (upload) cacheScanFile(activeCaseId, upload);
+      if (upload) {
+        cacheScanFile(activeCaseId, upload);
+        // Also into the viewer's mesh cache, tagged with the content hash the
+        // server uses: the review steps then get a 304 for the scan instead of
+        // downloading back the file this browser just sent.
+        seedUploadedScan(activeCaseId, upload);
+      }
       await api.employee.cases.updateStep(activeCaseId, 3);
       setStep(3);
     } catch (err) {

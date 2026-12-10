@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo } from 'react';
 import { useAuthStore } from '../store/authStore';
 import { DEMO_EMPLOYEE, DEMO_MODE } from '../config/demoMode';
 import api from '../Script/api';
+import { clearMeshCache } from '../employee/utils/meshCache';
 
 /**
  * EmployeeContext is now a thin wrapper over the Zustand authStore.
@@ -32,6 +33,8 @@ export const EmployeeProvider = ({ children }) => {
         // Best-effort: still clear local session if the network call fails.
       }
     }
+    // Cached meshes are patient scans: an explicit logout removes them.
+    clearMeshCache();
     logout();
   };
 

@@ -7,6 +7,22 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { Box, Typography, CircularProgress, Stack, Paper, ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { ErrorBoundary } from './ErrorBoundary';
 import { assetUrl, assetUrlWithVersion } from '../../Script/api';
+import { fetchMesh } from '../utils/meshCache';
+
+// Loaders for `useLoader` that read bytes through the persistent mesh cache
+// (download once, then revalidate with a 304) and parse them with three's own
+// parsers. Plain STLLoader/PLYLoader fetched every file again at every step.
+function cachedLoader(Parser) {
+  return class extends THREE.Loader {
+    load(url, onLoad, _onProgress, onError) {
+      fetchMesh(url)
+        .then((bytes) => onLoad(new Parser(this.manager).parse(bytes)))
+        .catch((err) => (onError ? onError(err) : console.error(err)));
+    }
+  };
+}
+const CachedSTLLoader = cachedLoader(STLLoader);
+const CachedPLYLoader = cachedLoader(PLYLoader);
 
 // Color used to highlight a mesh on hover (sidebar row hover or anything else
 // that sets `isHighlighted={true}`). Change this constant to swap the hover
@@ -59,7 +75,7 @@ function Mesh({ url, color, isVisible, isHighlighted, opacity: customOpacity, on
   // one; the query string is stripped first because of the `?v=` cache-busters.
   const pathname = url.split('?')[0];
   const isStl = format ? format.toLowerCase() === 'stl' : pathname.endsWith('.stl');
-  const loader = isStl ? STLLoader : PLYLoader;
+  const loader = isStl ? CachedSTLLoader : CachedPLYLoader;
   const geometry = useLoader(loader, url);
 
   const material = useMemo(() => new THREE.MeshStandardMaterial({

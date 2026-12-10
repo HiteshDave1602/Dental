@@ -17,6 +17,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import api, { assetUrl, extractErrorMessage } from '../../Script/api';
+import { fetchMesh } from '../utils/meshCache';
 
 // Artifact paths are NOT all relative — `artifacts.scene` is absolute, because
 // the compute service fetches that same signed URL. `assetUrl` prefixes only
@@ -193,11 +194,8 @@ export default function ResultsDisplay({
       const zip = new JSZip();
       const token = sessionStorage.getItem('employee_token');
 
-      const fetchFile = async (url) => {
-        const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-        if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
-        return res.arrayBuffer();
-      };
+      // Through the mesh cache: anything the viewer already showed is reused.
+      const fetchFile = (url) => fetchMesh(url, { headers: { Authorization: `Bearer ${token}` } });
 
       // 1) Denture scan (original uploaded scan mesh)
       if (job.artifacts?.scene) {

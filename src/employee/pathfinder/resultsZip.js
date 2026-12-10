@@ -4,6 +4,7 @@
 import JSZip from 'jszip';
 import { jsPDF } from 'jspdf';
 import { assetUrl } from '../../Script/api';
+import { fetchMesh } from '../utils/meshCache';
 import { buildExportFiles } from './exportFiles';
 
 // job: alignment viewer payload. toothInstanceMap: { instanceIndex: toothNumber }.
@@ -21,13 +22,10 @@ export async function buildResultsZip(job, toothInstanceMap, { caseLabel, patien
 
   const zip = new JSZip();
   const token = sessionStorage.getItem('employee_token');
-  // no-store: scan-body files are rewritten under the same URL on a swap,
-  // so a cached copy could be stale.
-  const fetchFile = async (url) => {
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-    if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
-    return res.arrayBuffer();
-  };
+  // Through the mesh cache: files the viewer already showed are not downloaded
+  // again. Scan-body files rewritten under the same URL on a swap stay safe —
+  // the server's content-hash ETag changes, so the stale copy is replaced.
+  const fetchFile = (url) => fetchMesh(url, { headers: { Authorization: `Bearer ${token}` } });
   // Every file must arrive: a partial ZIP is worse than an error.
   for (const { zipPath, path } of buildExportFiles(job, toothInstanceMap)) {
     zip.file(zipPath, await fetchFile(assetUrl(path)));
