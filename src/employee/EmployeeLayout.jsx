@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import EmployeeSidebar from './components/EmployeeSidebar';
 import EmployeeTopbar from './components/EmployeeTopbar';
@@ -6,6 +6,7 @@ import WorkflowHelpFab from './components/WorkflowHelpFab';
 import { useEmployee } from '../context/EmployeeContext';
 import { useAuthStore } from '../store/authStore';
 import { DEMO_MODE } from '../config/demoMode';
+import { wakeAlignmentEngine } from '../Script/api';
 
 const titleByPath = {
   '/dashboard': 'Dashboard',
@@ -30,6 +31,14 @@ const EmployeeLayout = () => {
   // is shown as an overlay drawer. Toggled from the topbar hamburger button.
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const hasHydrated = useAuthStore.persist?.hasHydrated?.() ?? true;
+
+  // Warm the alignment engine while a dentist is using the app. When it runs
+  // on demand it takes a minute or two to start, and this way that usually
+  // happens before the first case is opened. Re-sent on navigation so an
+  // active session keeps it from powering down.
+  useEffect(() => {
+    if (!DEMO_MODE && employeeAuth.isAuthenticated) wakeAlignmentEngine();
+  }, [employeeAuth.isAuthenticated, pathname]);
 
   if (!hasHydrated) {
     return (

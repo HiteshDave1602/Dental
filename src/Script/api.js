@@ -268,6 +268,12 @@ const unwrap = (res) => res.data?.data ?? res.data;
 export const getAlignmentState = async (caseId) =>
     unwrap(await employeeService.get(`${alignmentBase(caseId)}/viewer`));
 
+// Ask the server to start the alignment engine if it is powered down to save
+// cost, so it is warm before the first case is opened. Fire-and-forget: the
+// response only reports `ready`, `starting`, or `disabled` (always-on engine).
+export const wakeAlignmentEngine = () =>
+    employeeService.post('/user/alignment-engine/wake').catch(() => {});
+
 // Detection progress. Alignment takes minutes, so the workflow polls this until
 // the job reaches awaiting_review.
 export const getAlignmentStatus = async (caseId) =>
