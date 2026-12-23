@@ -172,12 +172,6 @@ const EmployeeNewCase = () => {
     ? `${RESOLVED_BASE_URL}${caseData.patient_scan_url}`
     : null;
 
-  const avgFitnessPct = analysisResult?.results?.length
-    ? Math.round(
-      (analysisResult.results.reduce((sum, r) => sum + (r.fitness_score || 0), 0) / analysisResult.results.length) * 100
-    )
-    : null;
-
   const resultByTooth = useMemo(() => {
     const map = {};
     (analysisResult?.results || []).forEach((r) => { map[r.tooth_number] = r; });

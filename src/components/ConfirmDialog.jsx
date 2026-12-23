@@ -64,8 +64,10 @@ export const ConfirmDialogHost = () => {
           </div>
         </div>
         <div className="mt-6 flex justify-end gap-2">
+          {/* Destructive dialogs start on Cancel, so a stray Enter is harmless. */}
           <button
             type="button"
+            autoFocus={danger}
             onClick={() => close(false)}
             className="h-10 rounded-xl border border-[#9cd5ff] px-5 text-sm font-semibold text-[#12344D] hover:bg-[#f6fbfe]"
           >
@@ -73,7 +75,7 @@ export const ConfirmDialogHost = () => {
           </button>
           <button
             type="button"
-            autoFocus
+            autoFocus={!danger}
             onClick={() => close(true)}
             className={`h-10 rounded-xl px-5 text-sm font-semibold text-white ${danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-[#072ac8] hover:bg-[#0a2472]'}`}
           >

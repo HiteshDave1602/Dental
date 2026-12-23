@@ -326,7 +326,7 @@ function PathfinderApp({ caseId, scanFile, onComplete, requestGo = 0 }) {
                       the search button out of view. */}
                   <Stack spacing={{ xs: 2, sm: 3 }} sx={{ overflowY: 'auto', maxHeight: { xs: '500px', sm: '600px', md: '700px' }, pr: { xs: 0, sm: 1 }, '& > *': { flexShrink: 0 } }}>
 
-                    {/* Per-instance fitness/RMSE + warnings — information only, never blocks Continue */}
+                    {/* Per-instance OK / Check + engine warnings — information only, never blocks Continue */}
                     <AlignmentAccuracy
                       instances={job.summary.instances}
                       selected={hoveredInstance}

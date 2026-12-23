@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, Download, Search } from 'lucide-react';
-import api, { extractErrorMessage, getAlignmentState, notifyError } from '../../Script/api';
+import { ChevronDown, ChevronUp, Download, Search, Trash2 } from 'lucide-react';
+import api, { extractErrorMessage, getAlignmentState, notifyError, notifySuccess } from '../../Script/api';
+import { confirmDialog } from '../../components/ConfirmDialog';
+import { useCaseStore } from '../../store/caseStore';
 import { buildResultsZip } from '../pathfinder/resultsZip';
 
 const STATUS_CLASS = {
@@ -72,6 +74,46 @@ const EmployeeMyCases = () => {
       setDownloadingId(null);
     }
   };
+
+  // Permanent on the server: the scan and every result file are removed.
+  const [deletingId, setDeletingId] = useState(null);
+  const handleDelete = async (row) => {
+    if (!(await confirmDialog({
+      title: `Delete case ${row.case_reference}?`,
+      message: `This permanently deletes ${row.patient_name}'s scan and all results. It cannot be undone, and used credits are not refunded. Download the files first if you need them.`,
+      confirmLabel: 'Delete case',
+      tone: 'danger',
+    }))) return;
+
+    setDeletingId(row.id);
+    try {
+      await api.employee.cases.remove(row.id);
+      notifySuccess(`Case ${row.case_reference} deleted`);
+      // The workflow remembers its last case; forget it if it was this one.
+      if (useCaseStore.getState().caseId === row.id) useCaseStore.getState().resetCase();
+      if (expanded === row.id) setExpanded(null);
+      // Deleting the only row of a later page would leave it empty.
+      if (cases.length === 1 && page > 1) setPage(page - 1);
+      else await loadCases();
+    } catch (err) {
+      notifyError(extractErrorMessage(err, 'Could not delete the case. Please try again.'));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const deleteButton = (row) => (
+    <button
+      type="button"
+      onClick={() => handleDelete(row)}
+      disabled={deletingId !== null || downloadingId === row.id}
+      aria-label={`Delete case ${row.case_reference}`}
+      className="text-xs text-rose-600 hover:text-rose-700 inline-flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+      <Trash2 size={14} />
+      {deletingId === row.id ? 'Deleting…' : 'Delete'}
+    </button>
+  );
 
   const loadCases = async () => {
     setLoading(true);
@@ -153,6 +195,7 @@ const EmployeeMyCases = () => {
                     <p className="text-sm text-[#12344D]/80 mt-2">{row.patient_name} · Age {row.patient_age}</p>
                     <p className="text-xs text-[#12344D]/60 mt-1">Teeth: {(row.teeth || []).map((t) => t.tooth_number).join(', ') || '—'}</p>
                     <p className="text-xs text-[#12344D]/60 mt-1">Date: {row.case_date || '—'}</p>
+                    <div className="mt-2 flex justify-end">{deleteButton(row)}</div>
                   </article>
                 );
               })}
@@ -188,14 +231,17 @@ const EmployeeMyCases = () => {
                           </span>
                         </td>
                         <td className="p-3">
-                          <button
-                            type="button"
-                            onClick={() => toggleResults(row.id)}
-                            className="text-xs text-[#072ac8] hover:text-[#0a2472] inline-flex items-center gap-1"
-                          >
-                            {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                            {isOpen ? 'Hide' : 'View'} angles
-                          </button>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            <button
+                              type="button"
+                              onClick={() => toggleResults(row.id)}
+                              className="text-xs text-[#072ac8] hover:text-[#0a2472] inline-flex items-center gap-1"
+                            >
+                              {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                              {isOpen ? 'Hide' : 'View'} angles
+                            </button>
+                            {deleteButton(row)}
+                          </div>
                         </td>
                       </tr>
 
