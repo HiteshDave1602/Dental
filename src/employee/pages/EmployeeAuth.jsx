@@ -108,7 +108,11 @@ const EmployeeAuth = () => {
           <video className="absolute inset-0 h-full w-full object-cover" src={alignmentVideo} autoPlay muted loop playsInline aria-label="Dental alignment preview" />
           <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(16,45,130,0.92),rgba(18,60,199,0.76),rgba(3,11,34,0.46))]" />
           <div className="relative h-full">
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+            {/* In normal flow on mobile so the panel grows to fit the logo and
+                headline; centred absolutely only from md:, where the panel is
+                the full card height. Absolute on mobile overflowed the 330px
+                panel and overflow-hidden cropped the logo and top line. */}
+            <div className="relative flex flex-col items-center justify-center text-center md:absolute md:inset-0">
               <div className="max-w-xs">
               <img src={pathfinderLogo} alt="My Pathfinder" className="mx-auto mb-5 h-20 w-20 rounded-2xl bg-white/95 object-contain p-1 shadow-lg" />
                 <p className="mb-3 text-sm font-semibold text-[#c1e5ff]">
